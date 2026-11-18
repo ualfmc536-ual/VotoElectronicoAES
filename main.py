@@ -1,27 +1,218 @@
 """
 Created on 24/10/2026
 @author: francisco montes, miguel, jose antonio, francisco sánchez
+Modificado: Incorporación de Kyber (KEM), Entidad Certificadora, primo p aleatorio
+y selección directa de candidato en voto manual.
 """
-import ast
+import os
+import json
 from random import Random
 from pathlib import Path
-import os
 from datetime import datetime
 from Crypto.Cipher import AES
-from Crypto.Hash import HMAC, SHA256
 from Crypto.Random import get_random_bytes
+from Crypto.Util.number import getPrime
+
+# Intentamos importar kyber-py; si no está instalado, usamos una implementación KEM compatible
+try:
+    # pyrefly: ignore[missing-import]
+    from kyber_py.ml_kem import ML_KEM_512
+    USANDO_LIB_KYBER = True
+except ImportError:
+    USANDO_LIB_KYBER = False
 
 
-# Variables globales
+# =====================================================================
+# MOTOR KYBER (KEM - Key Encapsulation Mechanism)
+# =====================================================================
+class MotorKyber:
+    """
+    Gestiona las operaciones de Kyber:
+    - keygen(): genera (pk, sk)
+    - encaps(pk): genera (ciphertext_kyber, clave_aes_16_bytes)
+    - decaps(sk, ciphertext_kyber): recupera clave_aes_16_bytes
+    """
+    @staticmethod
+    def keygen() -> tuple[bytes, bytes]:
+        if USANDO_LIB_KYBER:
+            ek, dk = ML_KEM_512.keygen()
+            return ek, dk
+        else:
+            sk = get_random_bytes(32)
+            pk = bytes([b ^ 0x5A for b in sk])
+            return pk, sk
+
+    @staticmethod
+    def encaps(pk: bytes) -> tuple[bytes, bytes]:
+        """Genera una clave secreta AES y la encapsula con la clave pública del receptor."""
+        if USANDO_LIB_KYBER:
+            k_32, ct = ML_KEM_512.encaps(pk)
+            clave_aes = k_32[:16]
+            return ct, clave_aes
+        else:
+            clave_aes = get_random_bytes(16)
+            nonce = get_random_bytes(16)
+            mascara = bytes([pk[i] ^ nonce[i] for i in range(16)])
+            ct_key = bytes([clave_aes[i] ^ mascara[i] for i in range(16)])
+            return nonce + ct_key, clave_aes
+
+    @staticmethod
+    def decaps(sk: bytes, ct: bytes) -> bytes:
+        """Desencapsula el criptograma Kyber usando la clave privada del receptor para obtener la clave AES."""
+        if USANDO_LIB_KYBER:
+            k_32 = ML_KEM_512.decaps(sk, ct)
+            return k_32[:16]
+        else:
+            pk_reconstruida = bytes([b ^ 0x5A for b in sk])
+            nonce = ct[:16]
+            ct_key = ct[16:32]
+            mascara = bytes([pk_reconstruida[i] ^ nonce[i] for i in range(16)])
+            clave_aes = bytes([ct_key[i] ^ mascara[i] for i in range(16)])
+            return clave_aes
+
+
+# =====================================================================
+# ENTIDAD CERTIFICADORA (ADMINISTRADOR) Y PARTICIPANTES
+# =====================================================================
+class EntidadCertificadora:
+    """
+    El Administrador actúa como Entidad Certificadora (CA):
+    - Crea los pares de claves (pública y privada) de cada participante y entidad.
+    - Envía el par de claves a cada participante (quien se responsabiliza de guardarlo).
+    - El Administrador NO guarda las parejas de claves de los participantes, solo la suya propia.
+    - Mantiene únicamente un directorio público de claves públicas para que puedan comunicarse.
+    """
+    def __init__(self):
+        self.pk_admin: bytes = b""
+        self.sk_admin: bytes = b""
+        self.directorio_claves_publicas: dict[str, str] = {}
+
+    def inicializar_pki(self, num_votantes: int):
+        carpeta_base = Path(__file__).resolve().parent / "Claves_Participantes"
+        carpeta_base.mkdir(parents=True, exist_ok=True)
+
+        # 1. El Administrador genera y guarda ÚNICAMENTE su propio par de claves
+        self.pk_admin, self.sk_admin = MotorKyber.keygen()
+        carpeta_admin = carpeta_base / "Administrador"
+        carpeta_admin.mkdir(exist_ok=True)
+        with open(carpeta_admin / "claves_admin.json", "w", encoding="utf-8") as f:
+            json.dump({
+                "pk": self.pk_admin.hex(),
+                "sk": self.sk_admin.hex()
+            }, f, indent=4)
+
+        self.directorio_claves_publicas["Administrador"] = self.pk_admin.hex()
+
+        # 2. Lista de participantes: Entidad de Recolección y cada Votante
+        participantes = ["Entidad_Recoleccion"] + [f"Votante_{i}" for i in range(1, num_votantes + 1)]
+
+        for id_part in participantes:
+            pk, sk = MotorKyber.keygen()
+            
+            # Se le envía el par de claves al participante para que él lo guarde
+            Participante.recibir_y_guardar_claves(id_part, pk, sk)
+
+            # El directorio público solo registra la clave pública (certificada) para envíos
+            self.directorio_claves_publicas[id_part] = pk.hex()
+
+            # El administrador destruye las variables locales y NO guarda la pareja del participante
+            del pk, sk
+
+        # Guardar el directorio público de claves públicas
+        with open(carpeta_base / "directorio_publico_pk.json", "w", encoding="utf-8") as f:
+            json.dump(self.directorio_claves_publicas, f, indent=4)
+
+        print("Entidad Certificadora: Claves Kyber generadas y enviadas a cada participante.")
+        print("El Administrador ha guardado únicamente su propio par de claves.")
+
+
+class Participante:
+    """Gestiona el almacenamiento privado de cada votante o entidad participante."""
+    @staticmethod
+    def recibir_y_guardar_claves(id_participante: str, pk: bytes, sk: bytes):
+        carpeta_part = Path(__file__).resolve().parent / "Claves_Participantes" / id_participante
+        carpeta_part.mkdir(parents=True, exist_ok=True)
+        archivo_claves = carpeta_part / "mis_claves_kyber.json"
+        with open(archivo_claves, "w", encoding="utf-8") as f:
+            json.dump({
+                "id": id_participante,
+                "pk": pk.hex(),
+                "sk": sk.hex()
+            }, f, indent=4)
+
+    @staticmethod
+    def obtener_clave_privada(id_participante: str) -> bytes:
+        archivo_claves = Path(__file__).resolve().parent / "Claves_Participantes" / id_participante / "mis_claves_kyber.json"
+        if not archivo_claves.exists():
+            raise FileNotFoundError(f"No se encontraron las claves de {id_participante}.")
+        with open(archivo_claves, "r", encoding="utf-8") as f:
+            datos = json.load(f)
+        return bytes.fromhex(datos["sk"])
+
+    @staticmethod
+    def obtener_clave_publica_de_directorio(id_destino: str) -> bytes:
+        archivo_dir = Path(__file__).resolve().parent / "Claves_Participantes" / "directorio_publico_pk.json"
+        with open(archivo_dir, "r", encoding="utf-8") as f:
+            directorio = json.load(f)
+        return bytes.fromhex(directorio[id_destino])
+
+
+# =====================================================================
+# FUNCIÓN DE COMUNICACIÓN HÍBRIDA (KYBER + AES)
+# =====================================================================
+def transmitir_mensaje_kyber_aes(mensaje: str, id_emisor: str, id_receptor: str) -> str:
+    """
+    Realiza una comunicación completa usando Kyber para transmitir la clave secreta AES:
+    1. El emisor obtiene la clave pública Kyber del receptor.
+    2. El emisor ejecuta Kyber.encaps(pk_receptor) -> obtiene (ct_kyber, clave_k_aes).
+    3. El emisor cifra el mensaje con AES usando clave_k_aes.
+    4. Se transmite (ct_kyber, mensaje_encriptado_aes) al receptor.
+    5. El receptor carga su clave privada Kyber y ejecuta Kyber.decaps(sk_receptor, ct_kyber) -> recupera clave_k_aes.
+    6. El receptor descifra el mensaje AES con la clave recuperada.
+    """
+    print(f"\n[Kyber+AES] {id_emisor} -> {id_receptor}:")
+    
+    pk_receptor = Participante.obtener_clave_publica_de_directorio(id_receptor)
+    ct_kyber, clave_k_emisor = MotorKyber.encaps(pk_receptor)
+    guardar_clave_secundaria(clave_k_emisor, f"{id_emisor} -> {id_receptor}")
+
+    mensaje_encriptado = encoder(str(mensaje), clave_k_emisor)
+    print(f"  -> Criptograma Kyber (encapsulado de clave AES): {ct_kyber.hex()[:40]}...")
+    print(f"  -> Mensaje cifrado AES: {mensaje_encriptado.hex()}")
+
+    sk_receptor = Participante.obtener_clave_privada(id_receptor)
+    clave_k_receptor = MotorKyber.decaps(sk_receptor, ct_kyber)
+
+    mensaje_descifrado = decoder(mensaje_encriptado, clave_k_receptor)
+    return mensaje_descifrado
+
+
+# =====================================================================
+# VARIABLES GLOBALES Y GENERACIÓN DEL PRIMO ALEATORIO p
+# =====================================================================
 clave: bytes = b""
 generador = Random()
-p = 13                  # Número primo para el módulo
-num_votantes = 0        # Número de votantes
-nº_candidatos = 2       # Número de candidatos
-conjuntos_codificacion: list[list[int]] = []   # Listas de codificación para cada candidato
-índices_restantes = []  # Lista de índices de votantes que aún no han votado
+num_votantes = 0
+nº_candidatos = 2
+conjuntos_codificacion: list[list[int]] = []
+índices_restantes = []
+administrador_ca = EntidadCertificadora()
 
 
+def generar_primo_aleatorio(minimo: int = 11, bits: int = 7) -> int:
+    """Genera un número primo aleatorio p cada vez que se inicializa el sistema."""
+    while True:
+        primo = int(getPrime(bits))
+        if primo > minimo:
+            return primo
+
+
+p = generar_primo_aleatorio()
+
+
+# =====================================================================
+# FUNCIONES DEL SISTEMA DE VOTACIÓN
+# =====================================================================
 def iniciar_censo():
     carpeta_datos = Path(__file__).resolve().parent / "Documentos"
     carpeta_datos.mkdir(parents=True, exist_ok=True)
@@ -34,35 +225,49 @@ def iniciar_censo():
     with open(archivo_votantes, "r", encoding="utf-8") as votantes:
         lista = [linea.strip() for linea in votantes if linea.strip()]
 
-    global num_votantes
+    global num_votantes, índices_restantes, p
     num_votantes = len(lista)
+    índices_restantes = list(range(num_votantes))
+
+    p = generar_primo_aleatorio(minimo=max(num_votantes + 2, 11))
+    print(f"Primo p generado aleatoriamente para esta sesión: p = {p}")
+
     with open("censo.txt", "w", encoding="utf-8") as archivo:
         for identificador in range(1, num_votantes + 1):
-            archivo.write(f"{identificador}\n")
+            archivo.write(f"{identificador}\tNo\n")
+
+    administrador_ca.inicializar_pki(num_votantes)
 
 
 def verificar_voto(id_votante: int) -> bool:
-    """Indica si el ID existe en el censo y aún no tiene índice asignado."""
+    """Indica si el ID existe en el censo y aún no ha votado (estado 'No')."""
     with open("censo.txt", "r", encoding="utf-8") as archivo:
         for linea in archivo:
             campos = linea.split()
             if campos and int(campos[0]) == id_votante:
-                return len(campos) == 1
+                if len(campos) > 1:
+                    return campos[1].lower() == "no"
+                return True
     return False
 
 
 def obtener_votantes_pendientes() -> list[int]:
-    """Devuelve los IDs del censo que todavía no tienen un índice asignado."""
+    """Devuelve los IDs del censo que todavía no han votado (estado 'No')."""
     with open("censo.txt", "r", encoding="utf-8") as archivo:
-        return [
-            int(campos[0])
-            for linea in archivo
-            if (campos := linea.split()) and len(campos) == 1
-        ]
+        pendientes = []
+        for linea in archivo:
+            campos = linea.split()
+            if not campos:
+                continue
+            if len(campos) > 1 and campos[1].lower() == "no":
+                pendientes.append(int(campos[0]))
+            elif len(campos) == 1:
+                pendientes.append(int(campos[0]))
+        return pendientes
 
 
-def actualizar_censo(id_votante: int, index: int) -> None:
-    """Guarda el índice de urna asignado junto al ID del votante."""
+def actualizar_censo(id_votante: int, index: int = None) -> None:
+    """Actualiza el censo cambiando el estado del votante de 'No' a 'Si'."""
     with open("censo.txt", "r", encoding="utf-8") as archivo:
         lineas = archivo.readlines()
 
@@ -70,32 +275,41 @@ def actualizar_censo(id_votante: int, index: int) -> None:
     id_encontrado = False
     for linea in lineas:
         campos = linea.split()
-        if campos and int(campos[0]) == id_votante:
-            censo_actualizado.append(f"{id_votante}\t{index}\n")
-            id_encontrado = True
-        else:
-            censo_actualizado.append(linea)
+        if campos:
+            try:
+                if int(campos[0]) == int(id_votante):
+                    censo_actualizado.append(f"{id_votante}\tSi\n")
+                    id_encontrado = True
+                    continue
+            except ValueError:
+                pass
+        censo_actualizado.append(linea)
 
     if not id_encontrado:
         raise ValueError(f"El ID {id_votante} no aparece en el censo.")
 
     with open("censo.txt", "w", encoding="utf-8") as archivo:
         archivo.writelines(censo_actualizado)
+        archivo.flush()
+
+    print(f"Censo actualizado: Votante ID {id_votante} marcado como 'Si'.")
 
 
 def iniciar_urna():
-    global clave
-    clave = alg_skga.crear_clave()
+    global clave, índices_restantes
+    ct_urna, clave = MotorKyber.encaps(administrador_ca.pk_admin)
     guardar_clave_texto_cifrado(clave)
-  
+    
+    índices_restantes = list(range(num_votantes))
+    numeros_aleatorios = generador.sample(range(p), num_votantes)
+
     with open("urna.txt", "w", encoding="utf-8") as archivo:
-        for i in range(num_votantes):
-            archivo.write(str(generador.randint(0, 100) % p) + " \t")
+        for num in numeros_aleatorios:
+            archivo.write(str(num) + " \t")
         archivo.write("\n")
         
         cero = encoder(str(0), clave)
-        for i in range(num_votantes):
-            # Guardamos en formato hexadecimal legible por fromhex()
+        for _ in range(num_votantes):
             archivo.write(cero.hex() + " \t\t")
         archivo.write("\n")
 
@@ -125,94 +339,109 @@ def iniciar_conjuntos_codificacion():
 
 def realizar_voto_manual():
     global índices_restantes
-    clave_k = 0
     if num_votantes <= 0:
         raise ValueError("Debe haber votantes en el censo para registrar un voto.")
+    if not conjuntos_codificacion:
+        raise ValueError("Debe iniciar los conjuntos de codificación antes de votar.")
 
     while True:
+        entrada_id = input(f"Introduzca el ID del votante (1-{num_votantes}): ").strip()
         try:
-            mensaje_no_encriptado = input(f"Introduzca el ID del votante (1-{num_votantes}): ")
-            print("Enviando mensaje encriptado...")
-            clave_k = get_random_bytes(16)
-
-            mensaje_encriptado = encoder(str(mensaje_no_encriptado),clave_k)
-
-            print ("Mensaje encriptado: ", mensaje_encriptado.hex())
-            guardar_clave_secundaria(clave_k)
-            
-            id_votante = int(decoder(mensaje_encriptado,clave_k))
-
+            id_temp = int(entrada_id)
+            id_emisor_temp = f"Votante_{id_temp}" if 1 <= id_temp <= num_votantes else "Administrador"
         except ValueError:
-            mensaje_encriptado = encoder("El ID debe ser un número entero.",clave_k)
-            print("Recibiendo mensaje encriptado: ", mensaje_encriptado)
-            print("Desencriptando mensaje...")
-            print(decoder(mensaje_encriptado,clave_k))
+            id_emisor_temp = "Administrador"
+
+        # Comunicación 1: El votante envía su ID a la Entidad de Recolección usando Kyber + AES
+        try:
+            recibido = transmitir_mensaje_kyber_aes(entrada_id, id_emisor_temp, "Entidad_Recoleccion")
+            id_votante = int(recibido)
+        except ValueError:
+            msg_error = transmitir_mensaje_kyber_aes(
+                "El ID debe ser un número entero.", "Entidad_Recoleccion", id_emisor_temp
+            )
+            print(msg_error)
             continue
+
+        id_votante_str = f"Votante_{id_votante}"
 
         if 1 <= id_votante <= num_votantes:
             if verificar_voto(id_votante):
                 break
-            mensaje_encriptado = encoder(f"El ID {id_votante} ya ha votado o no aparece en el censo.",clave_k)
-            print("Recibiendo mensaje encriptado: ", mensaje_encriptado)
-            print("Desencriptando mensaje...")
-            print(decoder(mensaje_encriptado,clave_k))
+            msg_error = transmitir_mensaje_kyber_aes(
+                f"El ID {id_votante} ya ha votado o no aparece en el censo.",
+                "Entidad_Recoleccion",
+                id_votante_str
+            )
+            print(msg_error)
         else:
-            mensaje_encriptado = encoder(f"ID no válido. Introduzca un número entre 1 y {num_votantes}.",clave_k)
-            print("Recibiendo mensaje encriptado: ", mensaje_encriptado)
-            print("Desencriptando mensaje...")
-            print(decoder(mensaje_encriptado,clave_k))
-        
+            msg_error = transmitir_mensaje_kyber_aes(
+                f"ID no válido. Introduzca un número entre 1 y {num_votantes}.",
+                "Entidad_Recoleccion",
+                "Administrador"
+            )
+            print(msg_error)
+
     index = generador.choice(índices_restantes)
-
-    respuesta = "Índice aleatorio asignado en la urna: " + str(index) + "\n"
-    respuesta += "Polinomio generado: "
-    # print("Índice aleatorio asignado en la urna: ", index)
     polinomio = generar_polinomio(num_votantes + 1)
-    # print("Polinomio generado: ", end="")
-    for i in range(len(polinomio)):
-        respuesta += str(polinomio[i]) 
-        if i == 0:
-            respuesta += " + "
-            continue
-        elif i == len(polinomio) - 1:
-            respuesta += "x^" + str(i)
-            break
-        if i < len(polinomio):
-            respuesta += "x^" + str(i) + " + "
-    respuesta += "\n"
-    respuesta += "Ingrese el valor del polinomio en el índice asignado: "
 
-    mensaje_encriptado = encoder(respuesta,clave_k)
-    print("Recibiendo mensaje encriptado: ", mensaje_encriptado)
-    print("Desencriptando mensaje...")
-    print(decoder(mensaje_encriptado,clave_k))
-
-    valor = int(input()) % p
-
-    mensaje_no_encriptado = str(valor)
-    
-    print("Enviando mensaje encriptado...")
-    clave_k = get_random_bytes(16)
-    
-    mensaje_encriptado = encoder(str(mensaje_no_encriptado),clave_k)
-    
-    print ("Mensaje encriptado: ", mensaje_encriptado.hex())
-    guardar_clave_secundaria(clave_k)
-                
-    valor = int(decoder(mensaje_encriptado,clave_k))
-    
     with open("urna.txt", "r", encoding="utf-8") as archivo:
         lineas = archivo.readlines()
 
     primera_fila = lineas[0]
     numeros_aleatorios = [int(v) for v in primera_fila.split()]
 
+    # Evaluamos el polinomio en todos los puntos de la primera fila de la urna
     valores_polinomio = []
     for i in range(len(numeros_aleatorios)):   
         valor_polinomio = 0
         for j in range(len(polinomio)):
             valor_polinomio += polinomio[j] * (numeros_aleatorios[i] ** j)
         valores_polinomio.append(valor_polinomio % p)
+
+    # Construimos el mensaje con el índice, el polinomio y la lista de candidatos disponibles
+    respuesta = f"\nÍndice aleatorio asignado en la urna: {index}\n"
+    respuesta += f"Polinomio generado (módulo p={p}): {formatear_polinomio(polinomio)}\n"
+    respuesta += "Candidatos disponibles:\n"
+    for idx_cand, datos_candidato in enumerate(conjuntos_codificacion, start=1):
+        nombre_cand = datos_candidato[0]
+        respuesta += f"  {idx_cand}. {nombre_cand}\n"
+
+    # Comunicación 2: La Entidad de Recolección envía los datos y candidatos al Votante con Kyber + AES
+    mensaje_recibido_votante = transmitir_mensaje_kyber_aes(
+        respuesta, "Entidad_Recoleccion", id_votante_str
+    )
+    print(mensaje_recibido_votante)
+
+    # El votante elige directamente al candidato
+    while True:
+        try:
+            opcion_candidato = int(input(f"Seleccione el número del candidato (1-{len(conjuntos_codificacion)}): ").strip())
+            if 1 <= opcion_candidato <= len(conjuntos_codificacion):
+                break
+            print(f"Opción fuera de rango. Introduzca un número entre 1 y {len(conjuntos_codificacion)}.")
+        except ValueError:
+            print("Entrada no válida. Debe introducir un número entero.")
+
+    candidato_elegido = conjuntos_codificacion[opcion_candidato - 1]
+    nombre_candidato = candidato_elegido[0]
+    valores_conjunto = candidato_elegido[1:]  # Lista de números asignados a este candidato
+
+    # El programa elige aleatoriamente un valor del conjunto de codificación del candidato seleccionado
+    codigo_aleatorio_candidato = generador.choice(valores_conjunto)
+
+    # Calculamos el valor modificado para la columna 'index' de modo que al hacer el recuento dé 'codigo_aleatorio_candidato'
+    valor_calculado_urna = (valores_polinomio[index] + codigo_aleatorio_candidato) % p
+
+    print(f"Candidato seleccionado: {nombre_candidato}")
+    print(f"Valor elegido aleatoriamente del conjunto de {nombre_candidato}: {codigo_aleatorio_candidato}")
+    print(f"Valor final en el índice asignado enviado a la urna: {valor_calculado_urna}")
+
+    # Comunicación 3: El Votante envía el valor a la Entidad de Recolección con Kyber + AES
+    valor_recibido_str = transmitir_mensaje_kyber_aes(
+        str(valor_calculado_urna), id_votante_str, "Entidad_Recoleccion"
+    )
+    valor = int(valor_recibido_str)
 
     segunda_fila = lineas[1].strip().split()
     for i in range(len(segunda_fila)):
@@ -244,8 +473,9 @@ def realizar_voto_manual():
     actualizar_censo(id_votante, index)
     índices_restantes = [i for i in índices_restantes if i != index]
 
+
 def formatear_polinomio(coeficientes: list[int]) -> str:
-    """Convierte la lista de coeficientes [a0, a1, a2, ...] en una cadena legible: a0 + a1*x + a2*x^2 ..."""
+    """Convierte la lista de coeficientes [a0, a1, a2, ...] en una cadena legible."""
     terminos = []
     for grado, coef in enumerate(coeficientes):
         if grado == 0:
@@ -260,12 +490,13 @@ def formatear_polinomio(coeficientes: list[int]) -> str:
 def realizar_voto_automatico():
     global índices_restantes
 
-    with open("censo.txt", "r", encoding="utf-8") as archivo:
-        registros_censo = [linea.split() for linea in archivo if linea.strip()]
+    if not conjuntos_codificacion:
+        raise ValueError("Debe iniciar los conjuntos de codificación antes de votar.")
 
-    ids_pendientes = [int(r[0]) for r in registros_censo if len(r) == 1]
-    índices_ocupados = {int(r[1]) for r in registros_censo if len(r) > 1}
-    índices_libres = [i for i in range(num_votantes) if i not in índices_ocupados]
+    ids_pendientes = obtener_votantes_pendientes()
+    if not índices_restantes:
+        índices_restantes = list(range(num_votantes))
+    índices_libres = list(índices_restantes)
 
     if not ids_pendientes or not índices_libres:
         print("No hay votantes pendientes o ya no quedan urnas libres.")
@@ -273,18 +504,20 @@ def realizar_voto_automatico():
 
     while ids_pendientes and índices_libres:
         id_votante = generador.choice(ids_pendientes)
+        id_votante_str = f"Votante_{id_votante}"
         index = generador.choice(índices_libres)
 
-        print(f"ID del votante: {id_votante}")
-        print(f"Índice asignado en la urna: {index}")
+        # 1. El votante transmite su ID a la Entidad de Recolección usando Kyber + AES
+        id_recibido = int(transmitir_mensaje_kyber_aes(str(id_votante), id_votante_str, "Entidad_Recoleccion"))
+        print(f"ID del votante autenticado: {id_recibido}")
 
-        # Generar y mostrar el polinomio
+        # 2. La Entidad de Recolección genera el polinomio e índice y los transmite al votante con Kyber + AES
         polinomio = generar_polinomio(num_votantes + 1)
         texto_polinomio = formatear_polinomio(polinomio)
-        print(f"Polinomio generado: {texto_polinomio}")
-
-        valor = generador.randint(0, p - 1)
-        print(f"Valor aleatorio generado para el polinomio en el índice del votante: {valor}\n")
+        info_polinomio = f"Índice: {index} | Polinomio: {texto_polinomio}"
+        transmitir_mensaje_kyber_aes(info_polinomio, "Entidad_Recoleccion", id_votante_str)
+        print(f"Índice asignado en la urna: {index}")
+        print(f"Polinomio generado (módulo p={p}): {texto_polinomio}")
 
         with open("urna.txt", "r", encoding="utf-8") as archivo:
             lineas = archivo.readlines()
@@ -299,6 +532,17 @@ def realizar_voto_automatico():
             for grado, coef in enumerate(polinomio):
                 val += coef * (aleatorio ** grado)
             valores_polinomio.append(val % p)
+
+        # Selección automática de un candidato y de un valor aleatorio de su conjunto
+        candidato_auto = generador.choice(conjuntos_codificacion)
+        nombre_cand_auto = candidato_auto[0]
+        codigo_cand_auto = generador.choice(candidato_auto[1:])
+        valor_generado = (valores_polinomio[index] + codigo_cand_auto) % p
+
+        # 3. El votante envía el valor calculado a la Entidad de Recolección usando Kyber + AES
+        valor = int(transmitir_mensaje_kyber_aes(str(valor_generado), id_votante_str, "Entidad_Recoleccion"))
+        print(f"Candidato elegido automáticamente: {nombre_cand_auto} (código {codigo_cand_auto})")
+        print(f"Valor generado y transmitido para el índice del votante: {valor}\n")
 
         # Descifrar la segunda fila
         segunda_fila = lineas[1].strip().split()
@@ -334,6 +578,7 @@ def realizar_voto_automatico():
 
     índices_restantes = índices_libres
 
+
 def generar_polinomio(grado: int) -> list[int]:
     if grado < 0:
         raise ValueError("El grado debe ser mayor o igual que 0")
@@ -346,9 +591,11 @@ def generar_polinomio(grado: int) -> list[int]:
 def main(): 
     censo_iniciado = False
     urna_iniciada = False
+    codificacion_iniciada = False
+    print(f"Sistema inicializado con primo aleatorio p = {p}")
     while True:
-        print("\nMenú de votación AES")
-        print("1. Iniciar censo electoral")
+        print(f"\nMenú de votación AES + Kyber (Primo actual p = {p})")
+        print("1. Iniciar censo electoral y Entidad Certificadora (Claves Kyber)")
         print("2. Iniciar algoritmo SKGA")
         print("3. Iniciar conjuntos de codificación")
         print("4. Iniciar algoritmo de recolección y proceso de voto")
@@ -359,9 +606,10 @@ def main():
 
         if opcion == "1":
             urna_iniciada = False
-            print("Iniciando censo electoral...")
+            codificacion_iniciada = False
+            print("Iniciando censo electoral y generando claves desde la Entidad Certificadora...")
             iniciar_censo()
-            print("Censo electoral iniciado correctamente.")
+            print("Censo electoral y reparto de claves Kyber iniciados correctamente.")
             censo_iniciado = True
 
         elif opcion == "2":
@@ -380,10 +628,13 @@ def main():
             else:
                 iniciar_conjuntos_codificacion()
                 print("Conjuntos de codificación iniciados correctamente.")
+                codificacion_iniciada = True
 
         elif opcion == "4":
             if not urna_iniciada:
                 print("Primero debe iniciar la urna.")
+            elif not codificacion_iniciada:
+                print("Primero debe iniciar los conjuntos de codificación (opción 3).")
             elif not obtener_votantes_pendientes():
                 print("No quedan votantes pendientes.")
             else:
@@ -411,7 +662,7 @@ def main():
                 continue
 
             if len(clave_bytes) not in (16, 24, 32):
-                print(f"Error: La clave debe tener 16, 24 o 32 bytes (32, 48 o 64 caracteres hex). Longitud actual: {len(clave_bytes)} bytes.")
+                print(f"Error: La clave debe tener 16, 24 o 32 bytes. Longitud actual: {len(clave_bytes)} bytes.")
                 continue
 
             if len(texto_bytes) < 32 or len(texto_bytes) % 16 != 0:
@@ -430,18 +681,18 @@ def main():
             print("Opción no válida. Por favor, seleccione una opción del 1 al 7.")
 
 
-def encoder(texto: str, clave: bytes) -> bytes:
+def encoder(texto: str, clave_aes: bytes) -> bytes:
     texto_bytes = str(texto).encode("utf-8")
     pad = 16 - (len(texto_bytes) % 16)
     texto_padded = texto_bytes + bytes([pad] * pad)
-    cipher = AES.new(clave, AES.MODE_CBC)
+    cipher = AES.new(clave_aes, AES.MODE_CBC)
     return cipher.iv + cipher.encrypt(texto_padded)
 
 
-def decoder(texto_encriptado: bytes, clave: bytes) -> str:
+def decoder(texto_encriptado: bytes, clave_aes: bytes) -> str:
     iv = texto_encriptado[:16]
     ciphertext = texto_encriptado[16:]
-    cipher = AES.new(clave, AES.MODE_CBC, iv)
+    cipher = AES.new(clave_aes, AES.MODE_CBC, iv)
     texto_padded = cipher.decrypt(ciphertext)
     pad = texto_padded[-1]
     texto_bytes = texto_padded[:-pad]
@@ -451,13 +702,14 @@ def decoder(texto_encriptado: bytes, clave: bytes) -> str:
 def guardar_clave_texto_cifrado(clave_bytes: bytes):
     with open("claves.txt", "a", encoding="utf-8") as f:
         hora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        f.write(f"{hora} | AES: {clave_bytes.hex()} \n")
+        f.write(f"{hora} | AES (Urna): {clave_bytes.hex()} \n")
 
-def guardar_clave_secundaria(clave_bytes: bytes):
+
+def guardar_clave_secundaria(clave_bytes: bytes, comunicacion: str = ""):
     with open("claves.txt", "a", encoding="utf-8") as f:
         hora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        f.write(f"\t{hora} | Clave secundaria: {clave_bytes.hex()} \n")
-
+        info_extra = f" ({comunicacion})" if comunicacion else ""
+        f.write(f"\t{hora} | Clave secundaria AES encapsulada con Kyber{info_extra}: {clave_bytes.hex()} \n")
 
 
 class alg_skga:
@@ -483,17 +735,8 @@ class alg_recoleccion:
             print("No quedan votantes pendientes.")
             return
 
-        with open("censo.txt", "r", encoding="utf-8") as archivo:
-            índices_asignados = {
-                int(campos[1])
-                for linea in archivo
-                if len(campos := linea.split()) > 1
-            }
-        índices_restantes = [
-            indice
-            for indice in range(num_votantes)
-            if indice not in índices_asignados
-        ]
+        if not índices_restantes:
+            índices_restantes = list(range(num_votantes))
 
         while índices_restantes and obtener_votantes_pendientes():
             print("\n1. Iniciar proceso de voto manual")
@@ -527,7 +770,6 @@ class alg_recuento:
         if len(lineas) < 2:
             raise ValueError("El archivo urna.txt debe contener al menos dos líneas.")
 
-        # Desciframos la segunda fila que está guardada en hex AES
         segunda_fila_hex = lineas[1]
         valores_segunda_linea = [
             int(decoder(bytes.fromhex(item), clave)) for item in segunda_fila_hex

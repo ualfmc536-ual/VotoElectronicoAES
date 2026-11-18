@@ -57,3 +57,62 @@
 2026-10-29 09:21:26 | AES: 67aff10507764db4f9798095a8c95ae0 
 2026-10-29 09:21:38 | AES: 6bee43e490229cd231d80119a9dd4c76 
 2026-10-29 09:22:07 | AES: 94e02bd1c83437691b5d210f85dbb758 
+2026-11-11 18:02:18 | AES: f416d07b2440cef8a71d8c03b9ebb15f 
+2026-11-11 18:06:26 | AES: c35c49b799eb6318ae640d0cb5a24db5 
+2026-11-11 18:09:55 | AES: f7cfa2ec692ff7a2df0ea0698d7a8f47 
+2026-11-11 18:10:05 | AES: fecf699f58d40dcf32587f7ea2371b94 
+2026-11-11 18:10:30 | AES: 40c5cdea2ad92fe5bc6de4bacc7c8cc8 
+2026-11-11 18:17:48 | AES: 9dc116fa0fa28e17995d7fb0dd96f52f 
+2026-11-11 18:17:55 | AES: 3cb017f0e3e621e5888beea862612730 
+2026-11-11 18:19:01 | AES: dd63936b57b340d3c0b0e6b164338350 
+	2026-11-11 18:19:08 | Clave secundaria: ffad015fb379e9d0a7a41373a48a3bdd 
+	2026-11-11 18:19:10 | Clave secundaria: ae716ebaaac222f54e96a414703a6462 
+2026-11-11 18:20:50 | AES: 6bd6e4932a6d91900435368ac4e5ea1b 
+	2026-11-11 18:20:50 | Clave secundaria: 407eaf2b44a69809aa3bdff5469fb128 
+	2026-11-11 18:20:50 | Clave secundaria: 17b1a64d5a0689e072b891babe3f6892 
+2026-11-11 18:23:26 | AES: 5423caaaa95a87b11c922048f7860509 
+	2026-11-11 18:23:26 | Clave secundaria: 64b1dc5afe40a1afa698c8ab34fad83b 
+	2026-11-11 18:23:26 | Clave secundaria: cfe86660f7b2e38c831d2be79e59fd46 
+	2026-11-11 18:23:26 | Clave secundaria: c7291443060f7705a94235251691f4d0 
+	2026-11-11 18:23:26 | Clave secundaria: 9b4059fb67b473310f61de87b0132462 
+2026-11-11 18:24:06 | AES: b154576ea9b7c467b69587e4a8b31455 
+	2026-11-11 18:24:06 | Clave secundaria: bc2d2b994ec3607cbe8db528af548665 
+	2026-11-11 18:24:06 | Clave secundaria: 6b1bc01ca7610ab336914747413bc520 
+2026-11-18 06:29:14 | AES (Urna): 38de86981b003edf9e1f2ef82a34e6aa 
+	2026-11-18 06:29:18 | Clave secundaria AES encapsulada con Kyber (Votante_1 -> Entidad_Recoleccion): 07495dad28d19be88cd83beb5757ec28 
+	2026-11-18 06:29:18 | Clave secundaria AES encapsulada con Kyber (Entidad_Recoleccion -> Votante_1): 5d4d461ba0d560c27352d9e4109d25af 
+	2026-11-18 06:29:23 | Clave secundaria AES encapsulada con Kyber (Votante_1 -> Entidad_Recoleccion): 7c446556cafc6cd0be0c4a5a5c845f5d 
+	2026-11-18 06:29:26 | Clave secundaria AES encapsulada con Kyber (Votante_2 -> Entidad_Recoleccion): f0356c085d180f647177d7c2e9977cce 
+	2026-11-18 06:29:26 | Clave secundaria AES encapsulada con Kyber (Entidad_Recoleccion -> Votante_2): 338f890389976d67236439946191a414 
+	2026-11-18 06:29:30 | Clave secundaria AES encapsulada con Kyber (Votante_2 -> Entidad_Recoleccion): 04143240c0929ec3ee2fd7d0bfdee7a5 
+2026-11-18 06:44:11 | AES (Urna): 553e339b303e1ac7c23c0272ebde1add 
+	2026-11-18 06:44:22 | Clave secundaria AES encapsulada con Kyber (Votante_1 -> Entidad_Recoleccion): edd732a0bbc3cd0849b370115a6668fe 
+	2026-11-18 06:44:22 | Clave secundaria AES encapsulada con Kyber (Entidad_Recoleccion -> Votante_1): d913f578ef49b1f5c36472a15a78b718 
+	2026-11-18 06:44:29 | Clave secundaria AES encapsulada con Kyber (Votante_1 -> Entidad_Recoleccion): 433a8a265719e38b10b212f9a7888f53 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Votante_8 -> Entidad_Recoleccion): 011010be3178935ce56b5e40d8c20e52 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Entidad_Recoleccion -> Votante_8): 3df109dc0d0b98eb0e32e345a54b3366 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Votante_8 -> Entidad_Recoleccion): ff3bc3cbe244afb345cac24df06b5aac 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Votante_9 -> Entidad_Recoleccion): a8074590c0ac7f129e158b5911deb779 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Entidad_Recoleccion -> Votante_9): 6e976d44c450ac9af71d86fa4567951d 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Votante_9 -> Entidad_Recoleccion): 4d1e0bdbcf3f162476b3cdb50cd5ed19 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Votante_4 -> Entidad_Recoleccion): 6b26e023d79fe4cc30bce52123080f43 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Entidad_Recoleccion -> Votante_4): 1c505470642f8c819e90b559e7feddf9 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Votante_4 -> Entidad_Recoleccion): 0378369b2f5f18cf540d710a4db5ff9f 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Votante_7 -> Entidad_Recoleccion): 4350d254872e0bba79e8481f1ea6ba67 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Entidad_Recoleccion -> Votante_7): 7ff8702f38e74942b30397029b73208c 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Votante_7 -> Entidad_Recoleccion): 0dc7c0329e79c0abfb2196349e38fdb6 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Votante_3 -> Entidad_Recoleccion): 2f93db63cffed57dd3a190dbc3d6a80e 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Entidad_Recoleccion -> Votante_3): 4baffe26fbe34753f9f25f1a3946644e 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Votante_3 -> Entidad_Recoleccion): 94be0acd98d19481c26a6e89e4b44d3c 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Votante_10 -> Entidad_Recoleccion): 46751bf346af8fa860d01bce415b98ca 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Entidad_Recoleccion -> Votante_10): da628e8ab3027857f34c9a1fea97d142 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Votante_10 -> Entidad_Recoleccion): 6f75d38bca65bae3c656b448c7802788 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Votante_2 -> Entidad_Recoleccion): 44ab22e65a4fb45f3efc861f6df1bc89 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Entidad_Recoleccion -> Votante_2): cac5da96fe9951716eca9bd4229a0aa2 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Votante_2 -> Entidad_Recoleccion): 0a977f4e63f6b095749323666ca5cb5d 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Votante_5 -> Entidad_Recoleccion): 08461870edb211c04843f3386942d199 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Entidad_Recoleccion -> Votante_5): 49dd48c056feaadbfe7a06e3db0c73ce 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Votante_5 -> Entidad_Recoleccion): 5c18d3a388089a5283504acb7368d596 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Votante_6 -> Entidad_Recoleccion): 7045b7804f205ec595689930f93187ce 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Entidad_Recoleccion -> Votante_6): cc86be8d578c5be3b5980f8d97df118e 
+	2026-11-18 06:44:38 | Clave secundaria AES encapsulada con Kyber (Votante_6 -> Entidad_Recoleccion): 007f24f09092d9f87cbd07f57bc83771 
