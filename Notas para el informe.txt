@@ -1,4 +1,75 @@
-Para cumplir con todos los requisitos que te piden, es necesario realizar las siguientes modificaciones sobre la estructura de tu código en main.py:   Generación aleatoria del primo $p$: En lugar de tener p = 13 fijo, creamos una función que genere un número primo aleatorio cada vez que se inicializa el sistema (asegurando que sea mayor que el número de votantes para que generador.sample(range(p), num_votantes) no falle al crear la urna).Entidad Certificadora (Administrador) y Gestión de Claves Kyber:Se implementa la clase EntidadCertificadora (el Administrador), que genera su propio par de claves (pk, sk) y lo guarda para sí mismo.Para cada participante (votante_1, votante_2, ..., y las entidades del sistema como recoleccion o urna), el administrador genera la pareja de claves y se la envía a cada participante (guardándola en una carpeta individual Claves_Participantes/<id_participante>/ que simula el almacenamiento local de cada uno), sin guardar copia en la memoria ni en los archivos del administrador.Transmisión de la clave secreta AES mediante Kyber (KEM):Kyber es un mecanismo de encapsulamiento de claves (Key Encapsulation Mechanism). En cada comunicación donde antes generabas clave_k = get_random_bytes(16), ahora el emisor utiliza la clave pública Kyber del receptor para encapsular o cifrar la clave de sesión AES (ciphertext_kyber, clave_k), y el receptor usa su clave privada Kyber (leída desde su almacenamiento propio) para desencapsular y recuperar clave_k, descifrando después el mensaje AES.   Nota técnica sobre la librería: El código está preparado para usar kyber-py (puedes instalarla con pip install kyber-py). Además, incluye una implementación funcional de respaldo del esquema reticular LWE/Kyber en Python puro por si ejecutas el script en un entorno donde no puedas instalar paquetes externos.
-Resumen de cómo cumple cada punto del enunciadoEntidad Certificadora (EntidadCertificadora): Al iniciar el censo (opción 1), el Administrador genera su par de claves (self.pk_admin, self.sk_admin) y luego itera sobre cada participante (Votante_1...Votante_N y Entidad_Recoleccion).Envío y no almacenamiento por el Administrador: Para cada participante se invoca Participante.recibir_y_guardar_claves(...), que escribe el archivo JSON de claves en la carpeta privada de ese participante (Claves_Participantes/Votante_X/mis_claves_kyber.json), y el administrador ejecuta del pk, sk, conservando únicamente su propio par de claves (self.pk_admin, self.sk_admin) y el listado público de claves públicas para que el resto sepa a dónde encapsular.Transmisión de la clave AES con Kyber (transmitir_mensaje_kyber_aes): En cada paso de la votación (tanto manual como automática), el emisor encapsula la clave efímera de AES de 16 bytes con la clave pública Kyber del receptor (MotorKyber.encaps) y el receptor recupera la clave de AES desencapsulando el criptograma con su clave privada (MotorKyber.decaps).Primo $p$ aleatorio (generar_primo_aleatorio): Utiliza Crypto.Util.number.getPrime (de pycryptodome, que ya usabas en tu proyecto) para generar un primo nuevo en cada ejecución y garantizar que $p > \text{num\_votantes}$.   
-Para que el votante pueda elegir directamente al candidato en el voto manual y el sistema seleccione automáticamente un valor aleatorio de su conjunto de codificación, además de calcular correctamente el valor a introducir en la urna para que el recuento cuadre, se han realizado tres ajustes clave en main.py:   Selección de candidato en realizar_voto_manual(): Se muestra por pantalla la lista de candidatos disponibles (extraída de conjuntos_codificacion) para que el usuario elija mediante su número (1, 2, etc.).Elección aleatoria del código del candidato: Una vez elegido el candidato, el programa escoge al azar uno de los números pertenecientes a su conjunto de codificación (voto_codificado = generador.choice(conjunto_valores)).Cálculo algebraico del voto en la urna: En el esquema de votación polinómica del proyecto, el recuento calcula $(\text{suma de columna} - \text{segunda fila}) \pmod p$. Para que al restar el polinomio en la columna index el resultado final sea exactamente el voto_codificado del candidato elegido, el valor enviado a la urna en esa posición se calcula como:
-   $$\text{valor} = (\text{valores\_polinomio}[\text{index}] + \text{voto\_codificado}) \pmod p$$(También se ha aplicado esta corrección en realizar_voto_automatico() y se ha añadido una validación en el menú para asegurar que los conjuntos de codificación estén iniciados antes de votar).
+Resumen de cambios implementados
+
+Persistencia de claves y botón de iniciar certificados
+
+Nueva opción 1. Iniciar certificados en el menú principal (iniciar_certificados()).
+Al arrancar el programa o iniciar el censo, si no se pulsa la opción 1, se cargan y conservan las claves y certificados guardados de la última sesión (administrador_ca.cargar_pki_existente()).
+Todas las entidades poseen ahora claves Kyber + Dilithium y su certificado firmado en Claves_Participantes/<Entidad>/mis_claves.json: Administrador, SKGA, Entidad_Recoleccion, SKRA, Entidad_Recuento, Junta_Electoral_1..4 y Votante_1..N.
+
+Tabla de claves públicas firmadas con Dilithium (ML_DSA_65)
+
+directorio_publico_pk.json guarda para cada entidad {"id", "pk_kyber", "pk_dilithium", "firma"}.
+El Administrador (CA) firma con su clave privada Dilithium la combinación id | pk_kyber | pk_dilithium (EntidadCertificadora.construir_payload_certificado).
+
+Comunicación firmada con Dilithium y detección de ataques
+
+verificar_firma_existente(id_emisor, id_receptor): relee los JSON desde disco en cada comunicación y devuelve el ID de la entidad cuya firma/certificado esté alterado (o None si todo es válido).
+transmitir_mensaje_dilithium(mensaje, id_emisor, id_receptor):
+Comprueba los certificados de Administrador, emisor y receptor.
+Llama internamente a transmitir_mensaje_kyber_aes(..., devolver_paquete=True).
+Firma con ML_DSA_65 las 2 piezas transmitidas (AES(k, m), ^k) y verifica dicha firma con la clave pública Dilithium certificada del emisor.
+Todas las comunicaciones del sistema (SKGA ↔ Junta Electoral, SKGA ↔ Recolección, Votantes ↔ Recolección, Junta Electoral ↔ SKRA, SKRA ↔ Recuento) utilizan transmitir_mensaje_dilithium().
+Política ante ataques (gestionar_fallo_firma):
+Votante con firma alterada (ErrorCertificadoVotante): muestra error, marca el votante como Anulado en el censo y no cuenta su voto en la urna (reservando el 0 en iniciar_conjuntos_codificacion() para que las columnas sin voto nunca se sumen a un candidato).
+1 miembro de la Junta Electoral con firma alterada (ErrorCertificadoJunta): rechaza su partición con mensaje de error y permite continuar con los otros 3 miembros válidos.
+Algoritmos (SKGA, Entidad_Recoleccion, SKRA, Entidad_Recuento), Administrador, o 2+ miembros de la Junta Electoral (ErrorSeguridadCritico): alerta crítica y parada repentina del proceso electoral.
+
+Shamir Secret Sharing desde cero (3/4), Junta Electoral, SKGA y SKRA
+
+ShamirSecretSharing: implementado íntegramente desde cero sin librerías externas (Euclides extendido para inverso modular, polinomio sobre el primo 
+𝑃
+=
+2
+130
+−
+5
+P=2
+130
+−5 e interpolación de Lagrange en 
+𝑥
+=
+0
+x=0).
+MiembroJuntaElectoral y JuntaElectoral: 4 objetos con sus propias claves Kyber/Dilithium, certificado firmado y almacenamiento de su partición (x, y) en particion_shamir.json.
+alg_skga: genera la clave AES de la urna, la particiona en 4 trozos (umbral 3) con ShamirSecretSharing.dividir_secreto() y reparte cada partición a la Junta Electoral vía transmitir_mensaje_dilithium().
+alg_skra: pide por consola los miembros de la junta ("Ingrese miembros de la junta que ingresan su partición (ej: 2, 1, 4): "), repite con mensaje de error si se introducen menos de 3 miembros válidos, recibe las particiones por transmitir_mensaje_dilithium(), reconstruye la clave con Lagrange y se la envía a Entidad_Recuento para ejecutar alg_recuento.realizar_recuento(clave_reconstruida).
+Verificación realizada
+Shamir 3/4: comprobada la reconstrucción exacta de la clave AES de 16 bytes con las 4 combinaciones posibles de 3 trozos y con los 4 trozos, y rechazo con 2 trozos.
+Flujo completo: generación de certificados, persistencia sin regenerar al iniciar censo, reparto SKGA, voto manual + automático, rechazo de < 3 miembros en SKRA con repetición de petición, reconstrucción con 2, 1, 4 y recuento exacto.
+Ataques modificando firma en directorio_publico_pk.json: probados sobre votantes (Votante_3 y Votante_7 anulados sin contarse), 1 miembro de la junta (rechazado y completado con los otros 3), 2 miembros de la junta (parada repentina), Entidad_Recoleccion, Administrador, SKGA y Entidad_Recuento (parada repentina en todos los casos).
+
+Los certificados en Claves_Participantes/ y censo.txt han quedado limpios y listos para ejecutar python main.py.
+Qué se ha implementado
+
+Archivo tabla_claves_publicas.txt (1 entidad por línea)
+
+Generado automáticamente por EntidadCertificadora.guardar_tabla_claves_publicas_txt al iniciar certificados (opción 1).
+Cada línea contiene exactamente los 4 campos separados por tabulador (\t):
+text
+<id>	<pk_kyber>	<pk_dilithium>	<firma_digital_de_id_y_claves_publicas>
+Incluye las 19 entidades: Administrador, SKGA, Entidad_Recoleccion, SKRA, Entidad_Recuento, Junta_Electoral_1..4 y Votante_1..N.
+
+Comprobación de id, claves públicas y firma antes de que actúe cada entidad
+
+verificar_certificado_entidad relee siempre desde disco tabla_claves_publicas.txt (además de los JSON) y verifica con Dilithium (ML_DSA_65) que la firma coincide con id | pk_kyber | pk_dilithium.
+comprobar_entidad_en_tabla se ejecuta antes de cada fase según la entidad correspondiente:
+Al principio (iniciar_censo y iniciar_conjuntos_codificacion): comprueba al Administrador.
+Antes de SKGA (alg_skga.iniciar_urnas): comprueba Administrador, SKGA, Entidad_Recoleccion y cada Junta_Electoral_1..4.
+Antes de votar (alg_recoleccion, realizar_voto_manual y realizar_voto_automatico): comprueba Administrador, Entidad_Recoleccion y el Votante_X justo antes de emitir su voto (si falla, muestra error, lo marca como Anulado y no cuenta su voto).
+Antes de SKRA y recuento (alg_skra y alg_recuento): comprueba Administrador, SKRA, Entidad_Recuento y el quórum de Junta_Electoral_1..4.
+Pruebas realizadas
+Verificado el formato de tabla_claves_publicas.txt (19 líneas × 4 campos).
+Probados ataques editando directamente el .txt:
+Alterando la firma del Administrador → parada repentina al inicio (iniciar_censo).
+Alterando pk_kyber de Votante_4 → rechazado antes de votar y marcado Anulado sin contarse su voto.
+Alterando la firma de Entidad_Recuento → parada repentina al iniciar SKRA/recuento.
