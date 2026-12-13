@@ -1,2 +1,2 @@
 Recuento de votos por columna:
-72	6	72	62	32	81	54	60	2	64
+0	43	78	43	38	0	57	70	52	85
